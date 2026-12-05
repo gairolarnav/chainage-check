@@ -1,0 +1,122 @@
+# Freeze before scoring. Each named family reserves the entire file, including all tabs
+# and appendices. Other original files in the 15-source inventory at the baseline are
+# development material. Later sources and revisions require a new split decision.
+version = 1
+baseline_commit = "5fdbb90"
+date = "2026-12-06"
+method = "Direct review of rendered report pages and addressed workbook cells, without validator predictions. Single review; officer adjudication pending."
+
+[development_revisions]
+"PATSC Documents/Cost Estimate - Road works (R4) (15.09.2026).xlsx" = "af1d662d68baf03a233fab545f80c8f957f764bc9eb588ea5d32e26440ba8e70"
+"PATSC Documents/PATSC PPT (NH-753B) Netrang-Sagbara (R02).pptx" = "f22e946f7017e89c5eabe95239dd1312ff30516aa5d0ef180b89069cdeb3987e"
+"Plan & Profile & Alignment Data/NH 753B - Plan & Profile.pdf" = "1ee16c73509aeff6b2f40393a492f9d599866af1e7f2adf6b9e359bbcad039ef"
+"Plan & Profile & Alignment Data/NH-753B Alignment R11.kmz" = "04edaac39c74165fe5298d6e04e89cc460455909e88e76a3d6886eeddcab64b7"
+"Plan & Profile & Alignment Data/Netrang Road Furniture Drawing.pdf" = "a1201582048254c3a099a01e993d3bcffb83cd23a83224eaa6d0cdfcf017de17"
+"Reports/NH 753B Draft DPR (Main Report)-R1.pdf" = "27060f47d665971366e165a587b991b178bd1ab2ca0697b7a678ade649e3796a"
+"Technical Schedules (PDF Files)/Schedule A (NH-753B).pdf" = "662542cc93108a0b1fbc6fcedf2ea4ff58c2f260fd5099b029a42886473042c4"
+"Technical Schedules (PDF Files)/Schedule B (NH-753B).pdf" = "9b9ebfcc3cfddf917316f2dcae3c1122d53581c2b7ccd16fbebca32c37d2923e"
+"Technical Schedules (PDF Files)/Schedule C (NH-753B).pdf" = "5bdf8384b07dbb2c6ff4cc607b23dc1982a14dff19737827a84978538e0ed688"
+"Technical Schedules (PDF Files)/Schedule D (NH-753B).pdf" = "516cd72d5cc63a708b1183e7ba4aa521e1b46a467f15a9649450e6c2a6eb9d5b"
+"Typical Cross Sections/NH 753B TCS -02-09-2026.pdf" = "c727db4c326fce86102db82e53ada6975686f0e6dba0bdb0df40ed29c6aad9b7"
+"Typical Cross Sections/TCS Schedule NH-753B (02-09-2026).pdf" = "61e66bb18f806779f4187b7c141c7b84c7fffe92d6f0e62943a5efe1ee1ee607"
+
+[families.curves]
+file = "Plan & Profile & Alignment Data/Curve Reports NH-753B.xlsx"
+sha256 = "f52fa2c6822d068c923543a199647403a96b282ab7cae352d0ffec7c9198aa43"
+
+[families.pavement]
+file = "Reports/NH 753B - Pavement Design Report.pdf"
+sha256 = "96aa362d8cf880e7e2d83389fade26f37666c67cf5b3b18b210be966d269709b"
+
+[families.traffic]
+file = "Reports/NH 753B Traffic Survey Report.pdf"
+sha256 = "4d150a04d957ff2a115baf0e0f9fd70a56df09798225311b03be8b985ee2ca81"
+
+# PDF pages are one-based physical pages. 'anchors' are brief locator fingerprints.
+# Workbook sheet names preserve significant trailing spaces.
+[[cases]]
+id = "curve-join"
+family = "curves"
+module = "location"
+question = "Do the end station of horizontal element 2 and start station of element 3 coincide?"
+label = "pass"
+reason = "Both stations are 117+595.16 m on the same horizontal alignment."
+evidence = [{sheet="HCR Data ", cells={Q3="117+595.16m", P4="117+595.16m"}}]
+
+[[cases]]
+id = "widening-boundary"
+family = "curves"
+module = "location"
+question = "Do the two adjacent widening bands assign radius 300 to exactly one band?"
+label = "discrepancy"
+reason = "The upper bound of the first band and lower bound of the next are both inclusive at 300. The headers overlap regardless of the lookup implementation."
+evidence = [{sheet="Widening", cells={K1="101 ≤ R ≤ 300", L1="R ≥ 300"}}]
+
+[[cases]]
+id = "summit-k"
+family = "curves"
+module = "reference_lookup"
+question = "Can the reference grid supply a numeric summit-curve K for overtaking sight distance at 20 km/h?"
+label = "unresolved"
+reason = "The matching reference cell is a dash. The grid supplies no numeric comparison threshold for this design check."
+evidence = [{sheet="K Values", cells={A1="Design Speed (km/h)", A2=20, D1="Summit Curve: Overtaking Sight Distance", D2="-"}}]
+
+[[cases]]
+id = "crust-sum"
+family = "pavement"
+module = "totals_and_citations"
+question = "Does the trial-pit crust total at 124+000 RHS equal its two layers?"
+label = "pass"
+reason = "200 mm plus 480 mm equals the printed 680 mm."
+evidence = [{page=24, detail="Table 6-1, row 1, Bituminous / Granular / Total", anchors=["1 124+000 RHS 200 480 680"]}]
+
+[[cases]]
+id = "crust-range"
+family = "pavement"
+module = "totals_and_citations"
+question = "Does the reported minimum bituminous thickness cover the pit at 160+000 LHS?"
+label = "discrepancy"
+reason = "Row 13 gives 100 mm, below the 110 mm lower bound in section 6.1."
+evidence = [
+  {page=23, detail="Section 6.1, paragraph beginning Based on the trial pit investigations", anchors=["bituminous layers ranges from 110 mm to 320 mm"]},
+  {page=24, detail="Table 6-1, row 13, Bituminous", anchors=["13 160+000 LHS 100 400 500"]}
+]
+
+[[cases]]
+id = "pit-design-station"
+family = "pavement"
+module = "location"
+question = "Can Table 6-1 alone place its first existing-road trial pit at a verified design chainage?"
+label = "unresolved"
+reason = "The table gives one unqualified chainage and side for an existing crust investigation. It supplies no paired design station."
+evidence = [{page=24, detail="Table 6-1, column headers and row 1", anchors=["Existing Crust Thickness", "Sr. No. Chainage Side Bituminous Granular Total", "1 124+000 RHS 200 480 680"]}]
+
+[[cases]]
+id = "netrang-day-total"
+family = "traffic"
+module = "totals_and_citations"
+question = "Do the eight vehicle classes for the first Netrang survey day reconcile to its grand total?"
+label = "pass"
+reason = "The eight class counts sum to 8,861 vehicles, agreeing with the printed daily total."
+evidence = [{page=18, detail="Table 4-3, first 24-hour row, class columns through Grand Total", anchors=["5081 1595 2055 58 55 3 11 3 8861"]}]
+
+[[cases]]
+id = "sagbara-survey-start"
+family = "traffic"
+module = "totals_and_citations"
+question = "Do the Sagbara site description and traffic summary agree on the survey start date?"
+label = "discrepancy"
+reason = "The site description starts on 7 January 2026. The traffic summary for the same site starts on 7 March 2026. Both end on 14 March."
+evidence = [
+  {page=19, detail="Table 4-4, rows 2 and 3, Location and Survey Date", anchors=["Near Gangapur Chokdi (Sagbara)", "January to 14", "March 2026"]},
+  {page=21, detail="Table 4-5, traffic summary From header", anchors=["Near Gangapur Chokdi", "From : 7-3-2026 to 14-3-2026"]}
+]
+
+[[cases]]
+id = "netrang-bus-count"
+family = "traffic"
+module = "totals_and_citations"
+question = "Can Table 4-3 independently establish the bus-only count for the first 24 hours?"
+label = "unresolved"
+reason = "The count of 55 combines buses with two- and three-axle trucks. No bus-only subtotal is given for that day."
+evidence = [{page=18, detail="Table 4-3, combined BUS/2 Axle Truck/3 Axle Truck column, first 24-hour row", anchors=["BUS/2 Axle Truck/3 Axle Truck", "2055 58 55 3 11"]}]
