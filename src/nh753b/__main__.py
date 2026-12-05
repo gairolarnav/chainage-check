@@ -13,6 +13,10 @@ def main(argv=None) -> int:
     inventory = commands.add_parser("ingest", help="Inventory local source revisions")
     inventory.add_argument("--input", required=True, type=Path)
     inventory.add_argument("--db", required=True, type=Path)
+    tcs = commands.add_parser("tcs", help="Extract and audit the NH-753B TCS schedule")
+    tcs.add_argument("--input", type=Path, required=True, help="Schedule PDF")
+    tcs.add_argument("--root", type=Path, default=Path("reference material"))
+    tcs.add_argument("--db", type=Path, required=True)
     schema = commands.add_parser("schema", help="Print the JSON Schema for a record")
     schema.add_argument("record", choices=["chainage", "finding"])
     args = parser.parse_args(argv)
@@ -21,7 +25,16 @@ def main(argv=None) -> int:
         print(json.dumps(model.model_json_schema(), indent=2))
     else:
         try:
-            print(json.dumps(ingest(args.input, args.db)))
+            if args.command == "tcs":
+                from .tcs import audit, parse_schedule, save_rows
+                if args.db.resolve().is_relative_to(args.root.resolve()):
+                    raise ValueError("Place the database outside the source directory")
+                rows = parse_schedule(args.input, args.root)
+                result = audit(rows)
+                save_rows(args.db, rows)
+                print(json.dumps(result))
+            else:
+                print(json.dumps(ingest(args.input, args.db)))
         except (OSError, ValueError, sqlite3.Error) as exc:
             parser.exit(1, f"nh753b: {exc}\n")
     return 0
