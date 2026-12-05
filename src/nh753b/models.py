@@ -86,3 +86,19 @@ def share_alignment(left: Chainage, right: Chainage) -> bool:
         and left.alignment != "unknown"
         and left.alignment == right.alignment
     )
+
+
+def contains_point(location: Chainage, point: Chainage, *, corridor_end_m: int) -> bool:
+    """Look up a point on the same alignment. An unspecified query side searches all sides."""
+    if point.kind != "point":
+        raise ValueError("Point lookup requires a point chainage")
+    if not share_alignment(location, point) or point.start_m > corridor_end_m:
+        return False
+    if point.side != "unspecified" and location.side != point.side:
+        if location.side != "both" or point.side not in ("LHS", "RHS"):
+            return False
+    if location.kind == "point":
+        return location.start_m == point.start_m
+    if point.start_m == corridor_end_m:
+        return location.end_m == corridor_end_m
+    return location.start_m <= point.start_m < location.end_m
