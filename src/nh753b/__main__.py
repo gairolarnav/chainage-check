@@ -27,6 +27,9 @@ def main(argv=None) -> int:
     drawings.add_argument("--root", type=Path, default=Path("reference material"))
     drawings.add_argument("--db", type=Path, required=True)
     drawings.add_argument("--previews", type=Path, help="Directory for highlighted evidence images")
+    bridge = commands.add_parser("bridge-spans", help="Check the proposed spans at Ch. 127+505")
+    bridge.add_argument("--root", type=Path, default=Path("reference material"))
+    bridge.add_argument("--db", type=Path, required=True)
     schema = commands.add_parser("schema", help="Print the JSON Schema for a record")
     schema.add_argument("record", choices=["chainage", "finding"])
     args = parser.parse_args(argv)
@@ -43,6 +46,9 @@ def main(argv=None) -> int:
                 result = audit(rows)
                 save_rows(args.db, rows)
                 print(json.dumps(result))
+            elif args.command == "bridge-spans":
+                from .bridge_spans import audit_bridge
+                print(json.dumps(audit_bridge(args.root, args.db), ensure_ascii=False))
             elif args.command == "drawings":
                 from .drawings import import_drawings
                 print(json.dumps(import_drawings(args.root, args.db, args.previews)))
