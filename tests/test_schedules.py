@@ -28,7 +28,14 @@ class ScheduleTests(unittest.TestCase):
                 culvert=92, bus_shelter=21, plantation=69, speed_deviation=14))
             with sqlite3.connect(db) as conn:
                 rows = [json.loads(value) for value, in conn.execute("SELECT record_json FROM schedule_assets")]
-            self.assertEqual(len(rows), 219)
+            self.assertEqual(len(rows), 218)
+            self.assertEqual(report["unresolved_records"], 0)
+            bridges = {r["serial"]: r for r in rows if r["category"] == "minor_bridge"}
+            for serial in [*range(1, 5), *range(6, 12), 13, *range(15, 22)]:
+                self.assertEqual(bridges[serial]["properties"]["subtype"], "Box Type")
+            split = bridges[14]["properties"]
+            self.assertEqual((split["subtype"], split["deck_width_lhs_m"], split["deck_width_rhs_m"]),
+                             ("RCC", "7.50", "8.20"))
             for r in rows:
                 locator = r["evidence"]["locator"]
                 self.assertGreater(locator["page"], 0)

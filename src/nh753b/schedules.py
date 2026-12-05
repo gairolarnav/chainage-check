@@ -73,6 +73,39 @@ def decode(category, cells):
     return first, last, side, props, issues
 
 
+def apply_bridge_cells(table, page_records):
+    """Resolve only text enclosed by the printed merged cell at each row."""
+    geometry = table.rows[1:]
+    for i, (row, geom) in enumerate(zip(page_records, geometry, strict=True)):
+        if row.serial is None:
+            continue
+        middle = (geom.cells[0][1] + geom.cells[0][3]) / 2
+        for owner, group in zip(page_records, geometry):
+            cell = group.cells[2]
+            if cell and cell[1] <= middle < cell[3]:
+                raw = json.loads(owner.evidence.raw_value)
+                if raw[2] == "Box Type" and row.properties.get("subtype") == "":
+                    row.properties["subtype"] = raw[2]
+                    row.unresolved.remove("Verify merged subtype or side-specific deck-width cells")
+                    row.evidence.locator.detail += f"; subtype cell begins at printed row {owner.serial}"
+                break
+        raw = json.loads(row.evidence.raw_value)
+        if raw[2:4] == ["LHS\nRHS", "RCC"] and i + 1 < len(geometry):
+            following = page_records[i + 1]
+            bottom = geometry[i + 1].cells[-1]
+            upper = geom.cells[-1]
+            if (following.serial is None and bottom and upper and
+                    abs(bottom[1] - upper[3]) < 0.1 and abs(bottom[3] - geom.cells[0][3]) < 0.1):
+                lower_raw = json.loads(following.evidence.raw_value)
+                row.properties["deck_width_lhs_m"] = row.properties.pop("deck_width_m")
+                row.properties["deck_width_rhs_m"] = lower_raw[-1]
+                row.evidence.raw_value = json.dumps([raw, lower_raw], ensure_ascii=False)
+                row.evidence.locator.detail += "; including RHS continuation"
+                row.unresolved.remove("Verify merged subtype or side-specific deck-width cells")
+                following.properties["included_in_printed_row"] = row.serial
+    return [r for r in page_records if "included_in_printed_row" not in r.properties]
+
+
 def parse_document(path, root, schedule):
     filename = path.relative_to(root).as_posix()
     records = []
@@ -83,12 +116,13 @@ def parse_document(path, root, schedule):
             for category, pages, signature, header_count in TABLES[schedule]:
                 expected = 1
                 for page in pages:
-                    tables = pdf.pages[page-1].extract_tables()
+                    page_start = len(records)
+                    tables = pdf.pages[page-1].find_tables()
                     matches = [t for t in tables if signature in
-                               " ".join(" ".join(c or "" for c in t[0]).split())]
+                               " ".join(" ".join(c or "" for c in t.extract()[0]).split())]
                     if len(matches) != 1:
                         raise ValueError(f"{filename} page {page}: cannot identify {category} table")
-                    for position, raw in enumerate(matches[0][header_count:], header_count + 1):
+                    for position, raw in enumerate(matches[0].extract()[header_count:], header_count + 1):
                         cells = [" ".join((c or "").split()) for c in raw]
                         if cells[0].startswith("Total"):
                             continue
@@ -116,6 +150,8 @@ def parse_document(path, root, schedule):
                             expected = serial + 1
                         records.append(AssetRow(category=category, serial=serial, evidence=evidence,
                             location=location, properties=props, unresolved=issues))
+                    if category == "minor_bridge":
+                        records[page_start:] = apply_bridge_cells(matches[0], records[page_start:])
     return records
 
 
