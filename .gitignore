@@ -1,0 +1,14 @@
+.env
+.env.*
+!.env.example
+AGENTS.md
+ARCHITECTURE.md
+PROGRESS.md
+reference material/
+Hackathon Notice.pdf
+work/
+.venv/
+__pycache__/
+.pytest_cache/
+*.egg-info/
+.DS_Store
