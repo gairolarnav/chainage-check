@@ -30,6 +30,9 @@ def main(argv=None) -> int:
     bridge = commands.add_parser("bridge-spans", help="Check the proposed spans at Ch. 127+505")
     bridge.add_argument("--root", type=Path, default=Path("reference material"))
     bridge.add_argument("--db", type=Path, required=True)
+    quantities = commands.add_parser("slip-roads", help="Reconcile Schedule B row 20 and the slip-road total")
+    quantities.add_argument("--root", type=Path, default=Path("reference material"))
+    quantities.add_argument("--db", type=Path, required=True)
     schema = commands.add_parser("schema", help="Print the JSON Schema for a record")
     schema.add_argument("record", choices=["chainage", "finding"])
     args = parser.parse_args(argv)
@@ -46,6 +49,9 @@ def main(argv=None) -> int:
                 result = audit(rows)
                 save_rows(args.db, rows)
                 print(json.dumps(result))
+            elif args.command == "slip-roads":
+                from .quantities import audit_slip_roads
+                print(json.dumps(audit_slip_roads(args.root, args.db), ensure_ascii=False))
             elif args.command == "bridge-spans":
                 from .bridge_spans import audit_bridge
                 print(json.dumps(audit_bridge(args.root, args.db), ensure_ascii=False))
