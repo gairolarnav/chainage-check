@@ -39,6 +39,9 @@ def main(argv=None) -> int:
     costs = commands.add_parser("cost-labels", help="Check Table 10-1 project cost labels against R4 formulas")
     costs.add_argument("--root", type=Path, default=Path("reference material"))
     costs.add_argument("--db", type=Path, required=True)
+    citations = commands.add_parser("citations", help="Audit Schedule D governing references")
+    citations.add_argument("--root", type=Path, default=Path("reference material"))
+    citations.add_argument("--db", type=Path, required=True)
     schema = commands.add_parser("schema", help="Print the JSON Schema for a record")
     schema.add_argument("record", choices=["chainage", "finding"])
     args = parser.parse_args(argv)
@@ -55,6 +58,9 @@ def main(argv=None) -> int:
                 result = audit(rows)
                 save_rows(args.db, rows)
                 print(json.dumps(result))
+            elif args.command == "citations":
+                from .citations import audit_citations
+                print(json.dumps(audit_citations(args.root, args.db), ensure_ascii=False))
             elif args.command == "cost-labels":
                 from .cost_labels import audit_cost_labels
                 print(json.dumps(audit_cost_labels(args.root, args.db), ensure_ascii=False))
