@@ -33,6 +33,9 @@ def main(argv=None) -> int:
     quantities = commands.add_parser("slip-roads", help="Reconcile Schedule B row 20 and the slip-road total")
     quantities.add_argument("--root", type=Path, default=Path("reference material"))
     quantities.add_argument("--db", type=Path, required=True)
+    shelters = commands.add_parser("bus-shelters", help="Reconcile Schedule C shelter counts with the DPR")
+    shelters.add_argument("--root", type=Path, default=Path("reference material"))
+    shelters.add_argument("--db", type=Path, required=True)
     schema = commands.add_parser("schema", help="Print the JSON Schema for a record")
     schema.add_argument("record", choices=["chainage", "finding"])
     args = parser.parse_args(argv)
@@ -49,6 +52,9 @@ def main(argv=None) -> int:
                 result = audit(rows)
                 save_rows(args.db, rows)
                 print(json.dumps(result))
+            elif args.command == "bus-shelters":
+                from .shelters import audit_shelters
+                print(json.dumps(audit_shelters(args.root, args.db), ensure_ascii=False))
             elif args.command == "slip-roads":
                 from .quantities import audit_slip_roads
                 print(json.dumps(audit_slip_roads(args.root, args.db), ensure_ascii=False))
