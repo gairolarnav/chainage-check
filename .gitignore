@@ -2,7 +2,6 @@
 .env.*
 !.env.example
 AGENTS.md
-ARCHITECTURE.md
 PROGRESS.md
 reference material/
 Hackathon Notice.pdf
