@@ -52,7 +52,10 @@ def reference_digits(panels):
                 templates[digit] = signature(part)
             if serial == 1:
                 l, r = xs[1]
-                templates["+"] = signature(glyphs(ink[top:bottom, l:r])[3])
+                station = glyphs(ink[top:bottom, l:r])
+                if len(station) != 7:
+                    raise ValueError("Unreadable reference station in the first grid row")
+                templates["+"] = signature(station[3])
             if serial == 10:
                 return templates
     raise ValueError("Unresolved numeric font calibration")
@@ -86,12 +89,18 @@ def read_panel(image, templates, bold):
         middle = (top + bottom) // 2
         is_total = not ink[middle, xs[0][1]]
         active = xs[-1:] if is_total else xs
-        values = [read_cell(ink[top:bottom, left:right], templates, bold if is_total else None) for left, right in active]
-        patterns = [r"\d+"] if is_total else [r"\d+", r"\d+\+\d{3}", r"\d+\+\d{3}", r"\d+(?:\.0+)?"]
-        if not all(re.fullmatch(p, v) for p, v in zip(patterns, values, strict=True)):
-            raise ValueError(f"Unresolved TCS cells: {values}")
-        if is_total:
-            left, right = xs[-1]
-            parts = glyphs(ink[top:bottom, left:right])
-            bold.update((digit, signature(part)) for digit, part in zip(values[0], parts, strict=True))
-        yield values, (xs[0][0], top, xs[-1][1], bottom)
+        bounds = (xs[0][0], top, xs[-1][1], bottom)
+        try:
+            values = [read_cell(ink[top:bottom, left:right], templates, bold if is_total else None)
+                      for left, right in active]
+            patterns = [r"\d+"] if is_total else [r"\d+", r"\d+\+\d{3}", r"\d+\+\d{3}", r"\d+(?:\.0+)?"]
+            if not all(re.fullmatch(p, v) for p, v in zip(patterns, values, strict=True)):
+                raise ValueError(f"Unresolved TCS cells: {values}")
+            if is_total:
+                left, right = xs[-1]
+                parts = glyphs(ink[top:bottom, left:right])
+                bold.update((digit, signature(part)) for digit, part in zip(values[0], parts, strict=True))
+        except ValueError as exc:
+            yield is_total, bounds, None, str(exc)
+        else:
+            yield is_total, bounds, values, None

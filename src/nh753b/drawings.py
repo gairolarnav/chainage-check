@@ -51,6 +51,35 @@ def extract_sheet(page, code, cite, bold):
         raise ValueError(f"Unresolved {code} title")
     title_ref = cite("TCS title", " ".join(t for t, _ in title), combined_box(title))
 
+    issues = {"width": [], "rows": [], "total": []}
+
+    def unreadable(group, detail, reason, box, method):
+        ref = cite(detail, str(reason), box, method=method)
+        ref.read_quality = "uncertain"
+        issues[group].append(ref)
+
+    try:
+        dimensions, names = read_dimensions(labels, cite, code)
+    except ValueError as exc:
+        dimensions, names = {}, []
+        unreadable("width", "dimension stack", exc, (0, 0, 1, .36), "vector")
+
+    locations = []
+    totals = []
+    try:
+        read_locations(page, code, cite, bold, locations, totals, unreadable)
+    except (ValueError, pdf.PdfiumError) as exc:
+        unreadable("rows", "location grid", exc, (0, .65, .55, .91), "ocr")
+
+    if len(totals) != 1 and not issues["total"]:
+        unreadable("total", "printed location total", "No unique readable printed total",
+                   (0, .65, .55, .91), "ocr")
+    return dict(title=title_ref, dimensions=dimensions, components=names,
+                locations=locations, total=totals[0] if len(totals) == 1 else None,
+                read_issues=issues)
+
+
+def read_dimensions(labels, cite, code):
     # The two VARIES segments lie immediately outside the measured shoulder-to-shoulder stack.
     limits = sorted((b for text, b in labels if text == "VARIES" and b[1] < .35))
     if len(limits) != 2 or abs(limits[0][1] - limits[1][1]) > .004:
@@ -65,6 +94,11 @@ def extract_sheet(page, code, cite, bold):
                      and .46 < b[0] < .54), key=lambda item: item[1][0])
     if (len(chain), len(overall), len(median)) != (7, 2, 3):
         raise ValueError(f"Unresolved {code} dimension hierarchy")
+    for series in (chain, median):
+        if any(left[1][2] >= right[1][0] for left, right in zip(series, series[1:])):
+            raise ValueError(f"Ambiguous {code} dimension callouts overlap horizontally")
+    if overall[0][1][3] >= overall[1][1][1]:
+        raise ValueError(f"Ambiguous {code} overall-width and right-of-way labels")
     names = ["left earthen shoulder", "left paved shoulder", "left carriageway", "centre assembly",
              "right carriageway", "right paved shoulder", "right earthen shoulder"]
     dimensions = {name: cite(name, t, b, unit="mm") for name, (t, b) in zip(names, chain)}
@@ -73,33 +107,44 @@ def extract_sheet(page, code, cite, bold):
     for name, (t, b) in zip(["left shy distance", "barrier", "right shy distance"], median):
         dimensions[name] = cite(name, t, b, unit="mm")
 
+    return dimensions, names
+
+
+def read_locations(page, code, cite, bold, locations, totals, unreadable):
     panels = []
     for obj in page.get_objects(filter=[pdf.raw.FPDF_PAGEOBJ_IMAGE]):
         box = display_box(page, obj.get_bounds())
         if box[0] < .55 and box[1] > .65 and box[3] < .91 and box[2]-box[0] > .10:
             panels.append((box, obj.get_bitmap().to_pil().transpose(Image.Transpose.ROTATE_90)))
     panels.sort(key=lambda pair: pair[0][0])
-    if not panels:
-        raise ValueError(f"No location panels on {code}")
+    expected_panels = {"TCS-1": 3, "TCS-2": 2}
+    if len(panels) != expected_panels[code]:
+        raise ValueError(f"Expected {expected_panels[code]} location panels; read {len(panels)}")
     templates = reference_digits([image for _, image in panels])
-    locations, totals = [], []
-    for (x0, y0, x1, y1), image in panels:
-        for values, (l, t, r, b) in read_panel(image, templates, bold):
+    ordinal = 0
+    for panel_index, (box, image) in enumerate(panels, 1):
+        x0, y0, x1, y1 = box
+        for is_total, (l, t, r, b), values, error in read_panel(image, templates, bold):
             bbox = (x0+l/image.width*(x1-x0), y0+t/image.height*(y1-y0),
                     x0+r/image.width*(x1-x0), y0+b/image.height*(y1-y0))
-            if len(values) == 1:
+            if not is_total:
+                ordinal += 1
+            if error:
+                group = "total" if is_total else "rows"
+                detail = "printed total" if is_total else f"grid row position {ordinal}"
+                unreadable(group, f"panel {panel_index}, {detail}", error, bbox, "ocr")
+                continue
+            if is_total:
                 totals.append(cite("location table total", values[0], bbox, method="ocr", unit="m"))
                 continue
             serial, start, end, length = values
-            if int(serial) != len(locations)+1:
-                raise ValueError("Unresolved drawing-table serial sequence")
+            if int(serial) != ordinal:
+                unreadable("rows", f"grid row position {ordinal}",
+                           f"Read serial {serial} at position {ordinal}", bbox, "ocr")
+                continue
             locations.append(dict(serial=int(serial), start_m=station(start), end_m=station(end),
                 length_m=int(Decimal(length)), evidence=cite(f"location row {serial}", " ".join(values),
                                                             bbox, method="ocr")))
-    if len(totals) != 1:
-        raise ValueError("Unresolved printed location total")
-    return dict(title=title_ref, dimensions=dimensions, components=names,
-                locations=locations, total=totals[0])
 
 
 def height_condition(text):
@@ -113,17 +158,45 @@ def height_condition(text):
 def check_sheet(sheet, rows):
     dimensions = sheet["dimensions"]
     parts = [dimensions[name] for name in sheet["components"]]
-    width = sum(int(part.raw_value) for part in parts)
-    draw_rows = Counter((r["start_m"], r["end_m"], r["length_m"]) for r in sheet["locations"])
-    schedule_rows = Counter((r.extent.start_m, r.extent.end_m, r.length_m) for r in rows)
-    return dict(calculated_width_mm=width, width_agrees=width == int(dimensions["overall width"].raw_value),
-                location_rows_agree=draw_rows == schedule_rows,
-                location_total_agrees=sum(r["length_m"] for r in sheet["locations"]) ==
-                                      int(sheet["total"].raw_value))
+    issues = sheet["read_issues"]
+    checks = dict(calculated_width_mm=None, width_agrees=None, location_rows_agree=None,
+                  location_total_agrees=None)
+    if not issues["width"] and parts:
+        overall = dimensions["overall width"]
+        if all(ref.read_quality != "uncertain" for ref in [*parts, overall]):
+            width = sum(int(part.raw_value) for part in parts)
+            checks.update(calculated_width_mm=width, width_agrees=width == int(overall.raw_value))
+
+    locations = sheet["locations"]
+    if not issues["rows"] and all(r["evidence"].read_quality != "uncertain" for r in locations):
+        if all(row.extent.source.read_quality != "uncertain" for row in rows):
+            draw_rows = Counter((r["start_m"], r["end_m"], r["length_m"]) for r in locations)
+            schedule_rows = Counter((r.extent.start_m, r.extent.end_m, r.length_m) for r in rows)
+            checks["location_rows_agree"] = draw_rows == schedule_rows
+        total = sheet["total"]
+        if not issues["total"] and total and total.read_quality != "uncertain":
+            checks["location_total_agrees"] = sum(r["length_m"] for r in locations) == int(total.raw_value)
+    return checks
+
+
+def review_read(code, ref, reason):
+    identity = [code, ref.file, ref.sha256, ref.locator.model_dump(), ref.field, "drawing-read-v1"]
+    return Finding(id=hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest(),
+                   rule="drawing-read", rule_version="1", module="drawings", status="unresolved",
+                   title=f"Review {code} {ref.field}", evidence=[ref], comparison=reason,
+                   suggested_action="Inspect the cited source region and confirm the value before rerunning the comparison.")
 
 
 def compare_title(code, drawing, schedule):
-    if height_condition(drawing.raw_value) == height_condition(schedule.raw_value):
+    conditions = []
+    for ref in (drawing, schedule):
+        if ref.read_quality == "uncertain":
+            return review_read(code, ref, "Height criterion has an uncertain operand")
+        try:
+            conditions.append(height_condition(ref.raw_value))
+        except ValueError as exc:
+            return review_read(code, ref.model_copy(update={"read_quality": "uncertain"}), str(exc))
+    if conditions[0] == conditions[1]:
         return None
     key = "|".join([code, drawing.sha256, schedule.sha256, schedule.locator.detail, "height-v1"])
     return Finding(id=hashlib.sha256(key.encode()).hexdigest(), rule="embankment-height",
@@ -137,6 +210,8 @@ def highlighted_page(page, evidence, output):
     image = page.render(scale=1.5).to_pil().convert("RGB")
     draw = ImageDraw.Draw(image)
     for ref in evidence:
+        if ref.locator.bbox is None:
+            continue
         x0, y0, x1, y1 = ref.locator.bbox
         draw.rectangle((x0*image.width, y0*image.height, x1*image.width, y1*image.height),
                        outline="#c73510", width=2)
@@ -165,12 +240,28 @@ def import_drawings(root: Path, db: Path, previews: Path | None = None):
                         locator=dict(kind="pdf", page=index+1, detail=f"{code}, {field}", bbox=bbox),
                         field=field, raw_value=raw, unit=unit, method=method, read_quality="clear")
 
-                sheet = extract_sheet(page, code, cite, bold)
+                try:
+                    sheet = extract_sheet(page, code, cite, bold)
+                except (ValueError, pdf.PdfiumError) as exc:
+                    # Without a confirmed page identity, no field can support a comparison.
+                    ref = cite("sheet identification or layout", str(exc), (0, 0, 1, 1))
+                    ref.read_quality = "uncertain"
+                    sheet = dict(title=ref, dimensions={}, components=[], locations=[], total=None,
+                                 read_issues={"width": [ref], "rows": [ref], "total": [ref]})
                 selected = [row for row in rows if row.tcs == code]
                 if not selected:
                     raise ValueError(f"No schedule evidence for {code}")
                 checks = check_sheet(sheet, selected)
                 findings = []
+                drawing_refs = [*sheet["dimensions"].values(), *(r["evidence"] for r in sheet["locations"])]
+                if sheet["total"]:
+                    drawing_refs.append(sheet["total"])
+                problem_refs = [ref for group in sheet["read_issues"].values() for ref in group]
+                for ref in problem_refs:
+                    findings.append(review_read(code, ref, ref.raw_value))
+                for ref in [*drawing_refs, *(r.extent.source for r in selected)]:
+                    if ref.read_quality == "uncertain":
+                        findings.append(review_read(code, ref, "Low-confidence operand; verify against source"))
                 # A single cited row represents repeated identical schedule descriptions.
                 descriptions = {}
                 for row in selected:
@@ -179,11 +270,12 @@ def import_drawings(root: Path, db: Path, previews: Path | None = None):
                     ref = row.extent.source.model_copy(deep=True)
                     source_page = tables.pages[ref.locator.page-1]
                     hits = source_page.search(ref.raw_value, regex=False)
-                    if len(hits) != 1:
-                        raise ValueError(f"Unresolved schedule coordinates for {ref.locator.detail}")
-                    hit = hits[0]
-                    ref.locator.bbox = (hit["x0"]/source_page.width, hit["top"]/source_page.height,
-                                        hit["x1"]/source_page.width, hit["bottom"]/source_page.height)
+                    if len(hits) == 1:
+                        hit = hits[0]
+                        ref.locator.bbox = (hit["x0"]/source_page.width, hit["top"]/source_page.height,
+                                            hit["x1"]/source_page.width, hit["bottom"]/source_page.height)
+                    else:
+                        ref.read_quality = "uncertain"
                     finding = compare_title(code, sheet["title"], ref)
                     if finding:
                         findings.append(finding)
@@ -192,10 +284,11 @@ def import_drawings(root: Path, db: Path, previews: Path | None = None):
                                 highlighted_page(schedule_pdf[ref.locator.page-1], [ref],
                                                  previews / f"{code}-schedule-row-{row.serial}.png")
                 if previews:
-                    highlights = [sheet["title"], *sheet["dimensions"].values(), sheet["total"]]
-                    highlighted_page(page, highlights + [r["evidence"] for r in sheet["locations"]],
+                    highlighted_page(page, [sheet["title"], *drawing_refs, *problem_refs],
                                      previews / f"{code}.png")
-                summary[code] = dict(**checks, locations=len(sheet["locations"]), findings=len(findings))
+                findings = list({finding.id: finding for finding in findings}.values())
+                summary[code] = dict(**checks, locations=len(sheet["locations"]), findings=len(findings),
+                                     unresolved=sum(f.status == "unresolved" for f in findings))
                 results.append((digest, selected[0].extent.source.sha256, code,
                                 json.dumps(dict(**sheet, checks=checks, findings=findings),
                                            default=lambda record: record.model_dump())))

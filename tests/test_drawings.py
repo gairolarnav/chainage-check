@@ -63,5 +63,7 @@ class DrawingChecks(unittest.TestCase):
             for key, raw in first["dimensions"].items():
                 first["dimensions"][key] = Evidence.model_validate_json(json.dumps(raw))
             first["total"] = Evidence.model_validate_json(json.dumps(first["total"]))
+            for row in first["locations"]:
+                row["evidence"] = Evidence.model_validate_json(json.dumps(row["evidence"]))
             first["dimensions"]["overall width"].raw_value = "20611"
             self.assertFalse(check_sheet(first, [])["width_agrees"])
