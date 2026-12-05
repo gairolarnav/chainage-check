@@ -17,6 +17,9 @@ def main(argv=None) -> int:
     tcs.add_argument("--input", type=Path, required=True, help="Schedule PDF")
     tcs.add_argument("--root", type=Path, default=Path("reference material"))
     tcs.add_argument("--db", type=Path, required=True)
+    schedules = commands.add_parser("schedules", help="Import A structures, C facilities and D speed deviations")
+    schedules.add_argument("--root", type=Path, default=Path("reference material"))
+    schedules.add_argument("--db", type=Path, required=True)
     schema = commands.add_parser("schema", help="Print the JSON Schema for a record")
     schema.add_argument("record", choices=["chainage", "finding"])
     args = parser.parse_args(argv)
@@ -33,6 +36,9 @@ def main(argv=None) -> int:
                 result = audit(rows)
                 save_rows(args.db, rows)
                 print(json.dumps(result))
+            elif args.command == "schedules":
+                from .schedules import import_schedules
+                print(json.dumps(import_schedules(args.root, args.db)))
             else:
                 print(json.dumps(ingest(args.input, args.db)))
         except (OSError, ValueError, sqlite3.Error) as exc:
