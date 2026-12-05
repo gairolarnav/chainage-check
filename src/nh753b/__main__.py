@@ -23,6 +23,10 @@ def main(argv=None) -> int:
     anchors = commands.add_parser("anchors", help="Resolve exact Schedule A bridge anchors")
     anchors.add_argument("--root", type=Path, default=Path("reference material"))
     anchors.add_argument("--db", type=Path, required=True)
+    drawings = commands.add_parser("drawings", help="Extract and check TCS-1 and TCS-2")
+    drawings.add_argument("--root", type=Path, default=Path("reference material"))
+    drawings.add_argument("--db", type=Path, required=True)
+    drawings.add_argument("--previews", type=Path, help="Directory for highlighted evidence images")
     schema = commands.add_parser("schema", help="Print the JSON Schema for a record")
     schema.add_argument("record", choices=["chainage", "finding"])
     args = parser.parse_args(argv)
@@ -39,6 +43,9 @@ def main(argv=None) -> int:
                 result = audit(rows)
                 save_rows(args.db, rows)
                 print(json.dumps(result))
+            elif args.command == "drawings":
+                from .drawings import import_drawings
+                print(json.dumps(import_drawings(args.root, args.db, args.previews)))
             elif args.command == "anchors":
                 from .anchors import import_anchors
                 print(json.dumps(import_anchors(args.root, args.db)))
